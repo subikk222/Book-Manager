@@ -47,10 +47,10 @@ function closeSearch() {
         </li>
         {% else %}
         <li>
-            <a class="btn" href="{{ url_for('login') }}">Login</a>
+            <a class="btn" href="{{ url_for('auth.login') }}">Login</a>
         </li>
         <li>
-            <a class="btn" href="{{ url_for('register') }}">Register</a>
+            <a class="btn" href="{{ url_for('auth.register') }}">Register</a>
         </li>
         {% endif %}
     </ul>
@@ -82,7 +82,7 @@ function closeSearch() {
 
             <h2>Search Books</h2>
 
-            <form method="GET" action="{{ url_for('index') }}">
+            <form method="GET" action="{{ url_for('books.index') }}">
                 <input
                     type="text"
                     name="search"
@@ -117,13 +117,13 @@ function closeSearch() {
         </div>
     </div>
 
-    <a href="{{ url_for('index') }}" class="button secondary">Reset</a>
+    <a href="{{ url_for('books.index') }}" class="button secondary">Reset</a>
 
     <div class="sorting">
         <span>Sort by year:</span>
 
-        <a href="{{ url_for('index', sort='asc') }}">Oldest first</a>
-        <a href="{{ url_for('index', sort='desc') }}">Newest first</a>
+        <a href="{{ url_for('books.index', sort='asc') }}">Oldest first</a>
+        <a href="{{ url_for('books.index', sort='desc') }}">Newest first</a>
     </div>
 
     {% if books %}
@@ -189,7 +189,7 @@ function closeSearch() {
                             </button>
                         </form>
                     {% else %}
-                        <a href="{{ url_for('login') }}">Login to borrow</a>
+                        <a href="{{ url_for('auth.login') }}">Login to borrow</a>
                     {% endif %}
                 </td>
             </tr>
