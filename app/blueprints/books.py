@@ -1,7 +1,7 @@
-from flask import Blueprint, flash, redirect, render_template, request, session, url_for
-from sqlalchemy import cast, func, or_, String
-from sqlalchemy.exc import IntegrityError
+from flask import Blueprint, flash, redirect, render_template, request, session, url_for, jsonify
 from sqlalchemy.orm import joinedload
+from sqlalchemy import func, cast, String, or_
+from sqlalchemy.exc import IntegrityError
 
 from app.decorators import login_required
 from app.extensions import db
@@ -9,7 +9,23 @@ from app.models import Book, BookQuantity, CartItem, Review
 
 bp = Blueprint("books", __name__)
 
-
+@bp.route("/api/books")
+def api_books():
+    books = Book.query.order_by(Book.id.asc()).all()
+    return jsonify(
+        [
+            {
+                "id": book.id,
+                "title": book.title,
+                "author": book.author,
+                "year": book.year,
+                "genre": book.genre,
+                "stock": book.stock,
+                "price": book.price,
+            }
+            for book in books
+        ]
+    )
 @bp.route("/")
 def index():
     search = request.args.get("search", "")
@@ -18,7 +34,7 @@ def index():
 
     query = Book.query.outerjoin(BookQuantity)
 
-    allowed = {"title": Book.title, "author": Book.author, "genre": Book.genre, "year": Book.year}
+    allowed = {"title": Book.title, "author": Book.author, "genre": Book.genre, "year": Book.year, "price": Book.price}
     if search:
         selected = fields or ["title"]
         conditions = []
@@ -64,8 +80,13 @@ def add():
     if request.method == "POST":
         try:
             year = int(request.form.get("year", ""))
+            price = float(request.form.get("price", ""))
+
+            if price < 0:
+                raise ValueError
+
         except (TypeError, ValueError):
-            flash("Year must be a number.", "error")
+            flash("Year or price is invalid.", "error")
             return render_template("add.html")
 
         book = Book(
@@ -74,7 +95,9 @@ def add():
             author=request.form.get("author", ""),
             year=year,
             genre=request.form.get("genre", ""),
+            price=price,
         )
+
         db.session.add(book)
         db.session.flush()
         db.session.add(BookQuantity(book_id=book.id, quantity=10))
@@ -90,6 +113,7 @@ def add():
 @login_required
 def edit(id):
     book = Book.query.get(id)
+
     if book is None:
         flash("Book not found.", "error")
         return redirect(url_for("books.index"))
@@ -97,8 +121,13 @@ def edit(id):
     if request.method == "POST":
         try:
             year = int(request.form.get("year", ""))
+            price = float(request.form.get("price", ""))
+
+            if price < 0:
+                raise ValueError
+
         except (TypeError, ValueError):
-            flash("Year must be a number.", "error")
+            flash("Year or price is invalid.", "error")
             return render_template("edit.html", book=book)
 
         book.image = request.form.get("image", "")
@@ -106,6 +135,8 @@ def edit(id):
         book.author = request.form.get("author", "")
         book.year = year
         book.genre = request.form.get("genre", "")
+        book.price = price
+
         db.session.commit()
 
         flash("Book was successfully updated.", "success")

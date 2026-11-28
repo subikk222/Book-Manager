@@ -135,7 +135,8 @@ function closeSearch() {
                 <th>Title</th>
                 <th>Author</th>
                 <th>Year</th>
-                <th>Genre</th>
+                <th>Genre
+                <th>Price</th>
                 <th>Available</th>
                 <th>Actions</th>
             </tr>
@@ -152,6 +153,7 @@ function closeSearch() {
                 <td>{{ book.author }}</td>
                 <td>{{ book.year }}</td>
                 <td>{{ book.genre }}</td>
+                <td>${{ "%.2f"|format(book.price) }}</td>
 
                 <td>
                     {{ book.stock if book.stock is not none else 0 }}

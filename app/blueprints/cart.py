@@ -1,10 +1,29 @@
-from flask import Blueprint, flash, redirect, render_template, request, session, url_for
+from idlelib.debugobj_r import remote_object_tree_item
 
+from flask import Blueprint, flash, redirect, render_template, request, session, url_for
+from datetime import datetime, timedelta, timezone
 from app.decorators import login_required
 from app.extensions import db
 from app.models import Book, BookQuantity, Borrowing, CartItem
 
 bp = Blueprint("cart", __name__)
+
+
+def get_borrowing_deadline(borrowing):
+    borrowed_at = borrowing.borrowed_at
+    if borrowed_at.tzinfo is None:
+        borrowed_at = borrowed_at.replace(tzinfo=timezone.utc)
+    return borrowed_at + timedelta(minutes=10)
+def has_overdue_books(user_id):
+    borrowings = Borrowing.query.filter(
+        Borrowing.user_id == user_id,
+        Borrowing.returned_quantity < Borrowing.quantity
+    ).all()
+    now = datetime.now(timezone.utc)
+    for borrowing in borrowings:
+        if get_borrowing_deadline(borrowing) >= now:
+            return True
+    return False
 
 
 @bp.route("/cart")
@@ -82,6 +101,11 @@ def add_to_cart(book_id):
 @login_required
 def checkout():
     user_id = session["user_id"]
+
+    if has_overdue_books(user_id):
+        flash("You have overdue.", "error")
+        return redirect(url_for("cart.my_borrowings"))
+
     items = (
         db.session.query(CartItem, BookQuantity)
         .join(BookQuantity, BookQuantity.book_id == CartItem.book_id)
@@ -125,4 +149,43 @@ def my_borrowings():
         .order_by(Borrowing.id.desc())
         .all()
     )
+    for borrowing in borrowings:
+        borrowing.deadline_timestamp = int(get_borrowing_deadline(borrowing).timestamp())
     return render_template("my_borrowings.html", borrowings=borrowings)
+
+@bp.route("/my_borrowings/<int:borrowing_id>", methods=["POST"])
+@login_required
+def return_book(borrowing_id):
+    borrowing = Borrowing.query.filter_by(
+        id=borrowing_id, user_id=session["user_id"]
+    ).first()
+
+    if not borrowing:
+        flash("Book not found.", "error")
+        return redirect(url_for("cart.my_borrowings"))
+
+    remaining = borrowing.quantity - borrowing.returned_quantity
+    try:
+        quantity = int(request.form.get("quantity", 0))
+    except (ValueError, TypeError):
+        quantity = 0
+
+    if quantity < 0 or quantity > remaining:
+        flash("Invalid quantity.", "error")
+        return redirect(url_for("cart.my_borrowings"))
+
+    stock = BookQuantity.query.filter_by(book_id=borrowing.id).first()
+
+    if not stock:
+        stock = BookQuantity(
+            book_id=borrowing.book_id,
+            quantity=0
+        )
+        db.session.add(stock)
+
+    borrowing.returned_quantity += quantity
+    stock.quantity += quantity
+
+    db.session.commit()
+    flash("Book borrowed successfully!", "success")
+    return redirect(url_for("cart.my_borrowings"))

@@ -25,8 +25,17 @@ def create_app(config_class=Config):
     app.register_blueprint(chat.bp)
 
     with app.app_context():
-        from app import models  # noqa: F401
+        from app import models
+        from sqlalchemy import inspect, text
 
         db.create_all()
+
+        inspector = inspect(db.engine)
+
+        if "price" not in [column["name"] for column in inspector.get_columns("books")]:
+            db.session.execute(
+                text("ALTER TABLE books ADD COLUMN price FLOAT NOT NULL DEFAULT 0.0")
+            )
+            db.session.commit()
 
     return app

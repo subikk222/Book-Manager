@@ -2,7 +2,23 @@ from datetime import datetime, timezone
 from fastapi import FastAPI, Path, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field, ValidationError
+
+import sqlite3
+from pathlib import Path as FilePath
 app = FastAPI(title="Чат")
+@app.get("/api/status")
+async def server_status():
+    return {
+        "status": "online",
+        "message": "Book Manager API is working!"
+    }
+
+DB_PATH = FilePath(__file__).resolve().parent.parent / "lib.db"
+
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
 # --- Модель повідомлення -----------------------------------------------------
 # Pydantic одночасно: валідує вхід, серіалізує у JSON і описує схему в /docs.
 # У Flask це були б ручні перевірки if/len() або окрема бібліотека (marshmallow).
@@ -98,6 +114,91 @@ async def delete_message(msg_time: datetime):
             history.pop(i)
             return {"success": True}
         return {"success": False, "error": "Message not found"}
+
+@app.get("/api/books")
+async def get_books(
+    q: str = "",
+    limit: int = Query(50, ge=1, le=200)
+):
+    conn = get_db()
+
+    books = conn.execute("""
+        SELECT
+            books.id,
+            books.title,
+            books.author,
+            books.year,
+            books.genre,
+            books.image,
+            COALESCE(book_quantities.quantity, 10) AS quantity
+        FROM books
+        LEFT JOIN book_quantities
+        ON books.id = book_quantities.book_id
+        WHERE books.title LIKE ?
+           OR books.author LIKE ?
+           OR books.genre LIKE ?
+        ORDER BY books.title
+        LIMIT ?
+    """, (f"%{q}%", f"%{q}%", f"%{q}%", limit)).fetchall()
+
+    conn.close()
+
+    return {
+        "total": len(books),
+        "books": [dict(book) for book in books]
+    }
+
+@app.get("/api/statistics")
+async def get_statistics():
+    conn = get_db()
+
+    total_books = conn.execute(
+        "SELECT COUNT(*) FROM books"
+    ).fetchone()[0]
+
+    total_users = conn.execute(
+        "SELECT COUNT(*) FROM users"
+    ).fetchone()[0]
+
+    total_borrowings = conn.execute(
+        "SELECT COUNT(*) FROM borrowings"
+    ).fetchone()[0]
+
+    available_copies = conn.execute(
+        "SELECT COALESCE(SUM(quantity), 0) FROM book_quantities"
+    ).fetchone()[0]
+
+    conn.close()
+
+    return {
+        "total_books": total_books,
+        "total_users": total_users,
+        "total_borrowings": total_borrowings,
+        "available_copies": available_copies
+    }
+
+@app.get("/api/books/{book_id}")
+async def get_book(book_id: int):
+
+    conn = get_db()
+
+    book = conn.execute("""
+        SELECT
+            books.*,
+            COALESCE(book_quantities.quantity, 10) AS quantity
+        FROM books
+        LEFT JOIN book_quantities
+        ON books.id = book_quantities.book_id
+        WHERE books.id = ?
+    """, (book_id,)).fetchone()
+
+    conn.close()
+
+    if book is None:
+        return {"error": "Book not found"}
+
+    return dict(book)
+
 # --- Сторінка ----------------------------------------------------------------
 PAGE = """<!doctype html>
 <html lang="uk">

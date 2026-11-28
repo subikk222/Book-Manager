@@ -20,6 +20,7 @@ class Book(db.Model):
     author = db.Column(db.Text, nullable=False)
     year = db.Column(db.Integer, nullable=False)
     genre = db.Column(db.Text, nullable=False)
+    price = db.Column(db.Float, nullable=False)
 
     quantity_row = db.relationship(
         "BookQuantity", back_populates="book", uselist=False, cascade="all, delete-orphan"

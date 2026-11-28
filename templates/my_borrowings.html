@@ -5,6 +5,7 @@
     <title>My Borrowings</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
+
 <body>
     <h1>My Borrowings</h1>
 
@@ -14,18 +15,73 @@
         <table>
             <tr>
                 <th>Book</th>
-                <th>Quantity</th>
+                <th>Borrowed</th>
+                <th>Returned</th>
+                <th>Remaining</th>
+                <th>Time Left</th>
+                <th>Action</th>
             </tr>
 
             {% for borrowing in borrowings %}
+                {% set remaining = borrowing.quantity - borrowing.returned_quantity %}
+
                 <tr>
                     <td>{{ borrowing.book.title }}</td>
                     <td>{{ borrowing.quantity }}</td>
+                    <td>{{ borrowing.returned_quantity }}</td>
+                    <td>{{ remaining }}</td>
+
+                    <td>
+                        {% if remaining > 0 %}
+                            <span class="borrow-timer"
+                                  data-deadline="{{ borrowing.deadline_timestamp }}">
+                                Loading...
+                            </span>
+                        {% else %}
+                            Returned
+                        {% endif %}
+                    </td>
+
+                    <td>
+                        {% if remaining > 0 %}
+                            <form method="POST"
+                                  action="{{ url_for('cart.return_book', borrowing_id=borrowing.id) }}">
+                                <input type="number" name="quantity"
+                                       min="1" max="{{ remaining }}" value="1" required>
+                                <button type="submit">Return</button>
+                            </form>
+                        {% else %}
+                            Fully Returned
+                        {% endif %}
+                    </td>
                 </tr>
             {% endfor %}
         </table>
     {% else %}
         <p>You have no borrowed books.</p>
     {% endif %}
+
+    <script>
+        function updateTimers() {
+            document.querySelectorAll(".borrow-timer").forEach(timer => {
+                const deadline = Number(timer.dataset.deadline);
+                const remaining = deadline - Math.floor(Date.now() / 1000);
+
+                if (remaining <= 0) {
+                    timer.textContent = "Overdue";
+                    return;
+                }
+
+                const minutes = Math.floor(remaining / 60);
+                const seconds = remaining % 60;
+
+                timer.textContent =
+                    `${minutes}:${String(seconds).padStart(2, "0")}`;
+            });
+        }
+
+        updateTimers();
+        setInterval(updateTimers, 1000);
+    </script>
 </body>
 </html>
