@@ -69,6 +69,8 @@ def api_add_book():
         db.session.add(book)
         db.session.flush()
 
+
+
         db.session.add(
             BookQuantity(
                 book_id=book.id,
