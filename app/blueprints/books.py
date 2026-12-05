@@ -5,13 +5,15 @@ from sqlalchemy.exc import IntegrityError
 
 from app.decorators import login_required
 from app.extensions import db
-from app.models import Book, BookQuantity, CartItem, Review
+from app.models import Book, BookQuantity, CartItem, Review, User, Borrowing
 
 bp = Blueprint("books", __name__)
 
-@bp.route("/api/books")
+
+@bp.route("/api/books", methods=["GET"])
 def api_books():
     books = Book.query.order_by(Book.id.asc()).all()
+
     return jsonify(
         [
             {
@@ -20,12 +22,85 @@ def api_books():
                 "author": book.author,
                 "year": book.year,
                 "genre": book.genre,
+                "image": book.image,
                 "stock": book.stock,
-                "price": book.price,
+                "price": book.price
             }
             for book in books
         ]
     )
+
+
+@bp.route("/api/books", methods=["POST"])
+def api_add_book():
+    data = request.get_json(silent=True) or {}
+
+    try:
+        title = str(data.get("title", "")).strip()
+        author = str(data.get("author", "")).strip()
+        genre = str(data.get("genre", "")).strip()
+        image = str(data.get("image", "")).strip()
+
+        year = int(data.get("year", 0))
+        price = float(data.get("price", -1))
+        quantity = int(data.get("quantity", -1))
+
+        if not title or not author or not genre:
+            return jsonify({"ok": False, "error": "Missing book information"}), 400
+
+        if year < 1 or year > 2026:
+            return jsonify({"ok": False, "error": "Invalid publication year"}), 400
+
+        if price < 0 or quantity < 0:
+            return jsonify({"ok": False, "error": "Invalid price or quantity"}), 400
+
+        if not image.startswith(("http://", "https://")):
+            return jsonify({"ok": False, "error": "Invalid image URL"}), 400
+
+        book = Book(
+            image=image,
+            title=title,
+            author=author,
+            year=year,
+            genre=genre,
+            price=price,
+        )
+
+        db.session.add(book)
+        db.session.flush()
+
+        db.session.add(
+            BookQuantity(
+                book_id=book.id,
+                quantity=quantity
+            )
+        )
+
+        db.session.commit()
+
+        return jsonify({
+            "ok": True,
+            "book": {
+                "id": book.id,
+                "title": book.title,
+                "author": book.author,
+                "year": book.year,
+                "genre": book.genre,
+                "price": book.price,
+                "image": book.image,
+                "stock": book.stock
+            }
+        }), 201
+
+    except (ValueError, TypeError):
+        db.session.rollback()
+        return jsonify({"ok": False, "error": "Invalid input values"}), 400
+
+    except Exception:
+        db.session.rollback()
+        return jsonify({"ok": False, "error": "Database error"}), 500
+
+
 @bp.route("/")
 def index():
     search = request.args.get("search", "")
@@ -34,19 +109,31 @@ def index():
 
     query = Book.query.outerjoin(BookQuantity)
 
-    allowed = {"title": Book.title, "author": Book.author, "genre": Book.genre, "year": Book.year, "price": Book.price}
+    allowed = {
+        "title": Book.title,
+        "author": Book.author,
+        "genre": Book.genre,
+        "year": Book.year,
+        "price": Book.price
+    }
+
     if search:
         selected = fields or ["title"]
         conditions = []
+
         for field in selected:
             column = allowed.get(field)
+
             if column is not None:
                 conditions.append(cast(column, String).like(f"%{search}%"))
+
         if conditions:
             query = query.filter(or_(*conditions))
 
     if sort in ("asc", "desc"):
-        query = query.order_by(Book.year.asc() if sort == "asc" else Book.year.desc())
+        query = query.order_by(
+            Book.year.asc() if sort == "asc" else Book.year.desc()
+        )
 
     books = query.all()
 
@@ -75,36 +162,56 @@ def index():
 
 
 @bp.route("/add", methods=["GET", "POST"])
-@login_required
+# @login_required
 def add():
     if request.method == "POST":
         try:
             year = int(request.form.get("year", ""))
             price = float(request.form.get("price", ""))
+            quantity = int(request.form.get("quantity", "10"))
 
-            if price < 0:
+            if year < 1 or year > 2026 or quantity < 0 or price < 0:
                 raise ValueError
 
+            title = request.form.get("title", "").strip()
+            author = request.form.get("author", "").strip()
+            genre = request.form.get("genre", "").strip()
+            image = request.form.get("image", "").strip()
+
+            if not title or not author or not genre:
+                raise ValueError
+
+            if not image.startswith(("http://", "https://")):
+                raise ValueError
+
+            book = Book(
+                image=image,
+                title=title,
+                author=author,
+                year=year,
+                genre=genre,
+                price=price,
+            )
+
+            db.session.add(book)
+            db.session.flush()
+
+            db.session.add(
+                BookQuantity(book_id=book.id, quantity=quantity)
+            )
+
+            db.session.commit()
+
+            flash("New book was successfully added.", "success")
+            return redirect(url_for("books.index"))
+
         except (TypeError, ValueError):
-            flash("Year or price is invalid.", "error")
-            return render_template("add.html")
+            db.session.rollback()
+            flash("Invalid year, price, quantity, or book information.", "error")
 
-        book = Book(
-            image=request.form.get("image", ""),
-            title=request.form.get("title", ""),
-            author=request.form.get("author", ""),
-            year=year,
-            genre=request.form.get("genre", ""),
-            price=price,
-        )
-
-        db.session.add(book)
-        db.session.flush()
-        db.session.add(BookQuantity(book_id=book.id, quantity=10))
-        db.session.commit()
-
-        flash("New book was successfully added.", "success")
-        return redirect(url_for("books.index"))
+        except Exception:
+            db.session.rollback()
+            flash("Database error while adding book.", "error")
 
     return render_template("add.html")
 
@@ -122,25 +229,48 @@ def edit(id):
         try:
             year = int(request.form.get("year", ""))
             price = float(request.form.get("price", ""))
+            quantity = int(request.form.get("quantity", ""))
 
-            if price < 0:
+            if year < 1 or year > 2026 or quantity < 0 or price < 0:
                 raise ValueError
 
+            title = request.form.get("title", "").strip()
+            author = request.form.get("author", "").strip()
+            genre = request.form.get("genre", "").strip()
+            image = request.form.get("image", "").strip()
+
+            if not title or not author or not genre:
+                raise ValueError
+
+            if not image.startswith(("http://", "https://")):
+                raise ValueError
+
+            book.image = image
+            book.title = title
+            book.author = author
+            book.year = year
+            book.genre = genre
+            book.price = price
+
+            if book.quantity_row is None:
+                db.session.add(
+                    BookQuantity(book_id=book.id, quantity=quantity)
+                )
+            else:
+                book.quantity_row.quantity = quantity
+
+            db.session.commit()
+
+            flash("Book was successfully updated.", "success")
+            return redirect(url_for("books.index"))
+
         except (TypeError, ValueError):
-            flash("Year or price is invalid.", "error")
-            return render_template("edit.html", book=book)
+            db.session.rollback()
+            flash("Invalid year, price, quantity, or book information.", "error")
 
-        book.image = request.form.get("image", "")
-        book.title = request.form.get("title", "")
-        book.author = request.form.get("author", "")
-        book.year = year
-        book.genre = request.form.get("genre", "")
-        book.price = price
-
-        db.session.commit()
-
-        flash("Book was successfully updated.", "success")
-        return redirect(url_for("books.index"))
+        except Exception:
+            db.session.rollback()
+            flash("Database error while updating book.", "error")
 
     return render_template("edit.html", book=book)
 
@@ -149,6 +279,7 @@ def edit(id):
 @login_required
 def delete(id):
     book = Book.query.get(id)
+
     if book is None:
         flash("Book not found.", "error")
         return redirect(url_for("books.index"))
@@ -156,6 +287,7 @@ def delete(id):
     CartItem.query.filter_by(book_id=id).delete()
     Review.query.filter_by(book_id=id).delete()
     BookQuantity.query.filter_by(book_id=id).delete()
+
     db.session.delete(book)
     db.session.commit()
 
@@ -167,6 +299,7 @@ def delete(id):
 @login_required
 def review(book_id):
     book = Book.query.get(book_id)
+
     if book is None:
         flash("Book not found.", "error")
         return redirect(url_for("books.index"))
@@ -177,6 +310,7 @@ def review(book_id):
 
         if rating is None or rating < 1 or rating > 5 or not comment:
             flash("Invalid rating.", "error")
+
         else:
             try:
                 db.session.add(
@@ -201,3 +335,55 @@ def review(book_id):
         .all()
     )
     return render_template("review.html", book=book, reviews=reviews)
+
+
+
+
+@bp.route("/api/borrow", methods=["POST"])
+def api_borrow():
+
+    data = request.get_json() or {}
+
+    username = data.get("username", "").strip()
+    title = data.get("title", "").strip()
+
+    if not username or not title:
+        return jsonify({"message": "Username and book title are required."}), 400
+
+    user = User.query.filter_by(username=username).first()
+
+    if not user:
+        return jsonify({"message": f"User '{username}' not found."}), 404
+
+    book = Book.query.filter(
+        db.func.lower(Book.title) == title.lower()
+    ).first()
+
+    if not book:
+        return jsonify({"message": f"Book '{title}' not found."}), 404
+
+    stock = BookQuantity.query.filter_by(book_id=book.id).first()
+
+    if stock is None:
+        stock = BookQuantity(book_id=book.id, quantity=10)
+        db.session.add(stock)
+
+    if stock.quantity <= 0:
+        return jsonify({"message": "This book is out of stock."}), 400
+
+    stock.quantity -= 1
+
+    borrowing = Borrowing(
+        user_id=user.id,
+        book_id=book.id,
+        quantity=1,
+        returned_quantity=0
+    )
+
+    db.session.add(borrowing)
+    db.session.commit()
+
+    return jsonify({
+        "message": f"{username} successfully borrowed '{book.title}'! Remaining copies: {stock.quantity}"
+    }), 200
+
