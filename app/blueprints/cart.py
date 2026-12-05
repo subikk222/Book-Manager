@@ -8,7 +8,7 @@ from app.models import Book, BookQuantity, Borrowing, CartItem, User
 
 bp = Blueprint("cart", __name__)
 
-BORROW_MINUTES = 10
+BORROW_MINUTES = 1
 
 
 def get_borrowing_deadline(borrowing):
@@ -135,6 +135,60 @@ def api_borrowings_due():
         )
 
     return jsonify({"ok": True, "borrowings": items})
+
+
+@bp.route("/api/return", methods=["POST"])
+def api_return():
+    data = request.get_json(silent=True) or {}
+    username = (data.get("username") or "").strip()
+    title = (data.get("title") or "").strip()
+
+    if not username or not title:
+        return jsonify({"message": "Username and book title are required."}), 400
+
+    user = User.query.filter_by(username=username).first()
+    if not user:
+        return jsonify({"message": f"User '{username}' not found."}), 404
+
+    book = Book.query.filter(func.lower(Book.title) == title.lower()).first()
+    if not book:
+        return jsonify({"message": f"Book '{title}' not found."}), 404
+
+    borrowing = (
+        Borrowing.query.filter(
+            Borrowing.user_id == user.id,
+            Borrowing.book_id == book.id,
+            Borrowing.returned_quantity < Borrowing.quantity,
+        )
+        .order_by(Borrowing.id.asc())
+        .first()
+    )
+    if not borrowing:
+        return jsonify(
+            {"message": f"{username} has no outstanding copies of '{book.title}'"}
+        ), 400
+
+    stock = BookQuantity.query.filter_by(book_id=book.id).first()
+    if not stock:
+        stock = BookQuantity(book_id=book.id, quantity=0)
+        db.session.add(stock)
+
+    borrowing.returned_quantity += 1
+    stock.quantity += 1
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+
+    return jsonify(
+        {
+            "message": (
+                f"{username} successfully returned '{book.title}'\n"
+                f"Available copies: {stock.quantity}"
+            )
+        }
+    ), 200
 
 
 @bp.route("/cart")
