@@ -22,10 +22,63 @@ def api_books():
                 "genre": book.genre,
                 "stock": book.stock,
                 "price": book.price,
+                "image": book.image,
             }
             for book in books
         ]
     )
+
+
+@bp.route("/api/books", methods=["POST"])
+def api_add_book():
+    data = request.get_json(silent=True) or {}
+    title = (data.get("title") or "").strip()
+    author = (data.get("author") or "").strip()
+    genre = (data.get("genre") or "").strip()
+    image = (data.get("image") or "").strip() or "https://via.placeholder.com/150"
+
+    if not title or not author or not genre:
+        return jsonify({"ok": False, "error": "title_author_genre_required"}), 400
+
+    try:
+        year = int(data.get("year"))
+        price = float(data.get("price"))
+        quantity = int(data.get("quantity", 10))
+        if price < 0 or quantity < 0:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "year_or_price_or_quantity_invalid"}), 400
+
+    book = Book(
+        image=image,
+        title=title,
+        author=author,
+        year=year,
+        genre=genre,
+        price=price,
+    )
+    db.session.add(book)
+    db.session.flush()
+    db.session.add(BookQuantity(book_id=book.id, quantity=quantity))
+    db.session.commit()
+
+    return jsonify(
+        {
+            "ok": True,
+            "book": {
+                "id": book.id,
+                "title": book.title,
+                "author": book.author,
+                "year": book.year,
+                "genre": book.genre,
+                "price": book.price,
+                "stock": book.stock,
+                "image": book.image,
+            },
+        }
+    ), 201
+
+
 @bp.route("/")
 def index():
     search = request.args.get("search", "")
@@ -75,7 +128,6 @@ def index():
 
 
 @bp.route("/add", methods=["GET", "POST"])
-@login_required
 def add():
     if request.method == "POST":
         try:
