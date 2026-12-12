@@ -2,7 +2,7 @@ from flask import Blueprint, flash, jsonify, redirect, render_template, request,
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import func
 
-from app.decorators import login_required
+from app.decorators import api_login_required, login_required
 from app.extensions import db
 from app.models import Book, BookQuantity, Borrowing, CartItem, User
 
@@ -31,9 +31,9 @@ def has_overdue_books(user_id):
 
 
 @bp.route("/api/borrow", methods=["POST"])
+@api_login_required
 def api_borrow():
     data = request.get_json(silent=True) or {}
-    username = (data.get("username") or "").strip()
     title = (data.get("title") or "").strip()
     try:
         quantity = int(data.get("quantity", 1))
@@ -42,12 +42,13 @@ def api_borrow():
     except (TypeError, ValueError):
         return jsonify({"ok": False, "error": "invalid_quantity"}), 400
 
-    if not username or not title:
-        return jsonify({"ok": False, "error": "username_and_title_required"}), 400
+    if not title:
+        return jsonify({"ok": False, "error": "title_required"}), 400
 
-    user = User.query.filter_by(username=username).first()
+    user = User.query.get(session["user_id"])
     if not user:
-        return jsonify({"ok": False, "error": "user_not_found"}), 404
+        return jsonify({"ok": False, "error": "user_not_found"}), 401
+    username = user.username
 
     if has_overdue_books(user.id):
         return jsonify({"ok": False, "error": "overdue_books"}), 400
@@ -138,17 +139,18 @@ def api_borrowings_due():
 
 
 @bp.route("/api/return", methods=["POST"])
+@api_login_required
 def api_return():
     data = request.get_json(silent=True) or {}
-    username = (data.get("username") or "").strip()
     title = (data.get("title") or "").strip()
 
-    if not username or not title:
-        return jsonify({"message": "Username and book title are required."}), 400
+    if not title:
+        return jsonify({"ok": False, "error": "title_required"}), 400
 
-    user = User.query.filter_by(username=username).first()
+    user = User.query.get(session["user_id"])
     if not user:
-        return jsonify({"message": f"User '{username}' not found."}), 404
+        return jsonify({"ok": False, "error": "user_not_found"}), 401
+    username = user.username
 
     book = Book.query.filter(func.lower(Book.title) == title.lower()).first()
     if not book:
@@ -336,7 +338,7 @@ def return_book(borrowing_id):
     except (ValueError, TypeError):
         quantity = 0
 
-    if quantity < 0 or quantity > remaining:
+    if quantity < 1 or quantity > remaining:
         flash("Invalid quantity.", "error")
         return redirect(url_for("cart.my_borrowings"))
 

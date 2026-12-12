@@ -8,3 +8,5 @@ class Config:
     SECRET_KEY = os.environ.get("SECRET_KEY", "library_secret_key")
     SQLALCHEMY_DATABASE_URI = "sqlite:///" + DATABASE_PATH.replace("\\", "/")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"

@@ -5,9 +5,9 @@ from sqlalchemy.orm import joinedload
 from sqlalchemy import func, cast, String, or_
 from sqlalchemy.exc import IntegrityError
 
-from app.decorators import login_required
+from app.decorators import api_login_required, login_required
 from app.extensions import db
-from app.models import Book, BookQuantity, CartItem, Review
+from app.models import Book, BookQuantity, Borrowing, CartItem, Review
 
 bp = Blueprint("books", __name__)
 
@@ -33,6 +33,7 @@ def api_books():
 
 
 @bp.route("/api/books", methods=["POST"])
+@api_login_required
 def api_add_book():
     data = request.get_json(silent=True) or {}
     try:
@@ -150,6 +151,7 @@ def index():
 
 
 @bp.route("/add", methods=["GET", "POST"])
+@login_required
 def add():
     if request.method == "POST":
         try:
@@ -250,7 +252,7 @@ def edit(id):
     return render_template("edit.html", book=book)
 
 
-@bp.route("/delete/<int:id>", methods=["GET", "POST"])
+@bp.route("/delete/<int:id>", methods=["POST"])
 @login_required
 def delete(id):
     book = Book.query.get(id)
@@ -259,6 +261,7 @@ def delete(id):
         flash("Book not found.", "error")
         return redirect(url_for("books.index"))
 
+    Borrowing.query.filter_by(book_id=id).delete()
     CartItem.query.filter_by(book_id=id).delete()
     Review.query.filter_by(book_id=id).delete()
     BookQuantity.query.filter_by(book_id=id).delete()
